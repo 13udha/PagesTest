@@ -14,55 +14,58 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Get the source code from main
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # 2. Install Godot
-      - name: Build Godot Web
+      - name: Setup Godot
         uses: chickensoft-games/setup-godot@v2
         with:
           version: 4.7.1
           include-templates: true
           use-dotnet: false
 
-      # 3. Build the web version
       - name: Export Web
         run: |
           mkdir -p docs
           godot --headless --export-release "build-web" docs/index.html
 
-      # 4. Put the build into the web-build branch
       - name: Deploy to web-build branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # Fetch the web-build branch if it exists
-          git fetch origin web-build || true
+          # Prüfen, ob der Branch bereits existiert
+          if git ls-remote --exit-code --heads origin web-build > /dev/null 2>&1; then
+            echo "web-build branch exists"
 
-          # Create a separate worktree for web-build
-          if git show-ref --verify --quiet refs/remotes/origin/web-build; then
-            git worktree add --force /tmp/web-build origin/web-build
+            git fetch origin web-build
+            git worktree add /tmp/web-build origin/web-build
           else
+            echo "web-build branch does not exist - creating it"
+
             git worktree add --detach /tmp/web-build
             cd /tmp/web-build
             git checkout --orphan web-build
           fi
 
-          # Remove everything from the web-build branch
+          # In den Build-Worktree wechseln
           cd /tmp/web-build
-          git rm -rf . || true
-          rm -rf ./* .[^.]* 2>/dev/null || true
 
-          # Copy the new Godot build
+          # Alten Build entfernen.
+          # Wichtig: .git wird NICHT gelöscht!
+          git clean -fdx
+          git rm -rf . || true
+
+          # Neuen Godot-Build kopieren
           cp -r "$GITHUB_WORKSPACE/docs/." .
 
-          # Commit the new build
+          # Alles hinzufügen
           git add -A
+
+          # Commit erstellen
           git commit -m "Automated web build" || echo "No changes to commit"
 
-          # Push to the same branch every time
+          # Immer auf denselben Branch pushen
           git push origin HEAD:web-build --force
