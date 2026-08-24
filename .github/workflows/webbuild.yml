@@ -1,6 +1,5 @@
 name: Webbuild
 
-
 on:
   push:
     branches:
@@ -15,9 +14,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Get the source code from main
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
+      # 2. Install Godot
       - name: Build Godot Web
         uses: chickensoft-games/setup-godot@v2
         with:
@@ -25,13 +28,41 @@ jobs:
           include-templates: true
           use-dotnet: false
 
+      # 3. Build the web version
       - name: Export Web
         run: |
           mkdir -p docs
           godot --headless --export-release "build-web" docs/index.html
 
-      - name: Commit docs
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: "Automated web build"
-          file_pattern: docs/**
+      # 4. Put the build into the web-build branch
+      - name: Deploy to web-build branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Fetch the web-build branch if it exists
+          git fetch origin web-build || true
+
+          # Create a separate worktree for web-build
+          if git show-ref --verify --quiet refs/remotes/origin/web-build; then
+            git worktree add --force /tmp/web-build origin/web-build
+          else
+            git worktree add --detach /tmp/web-build
+            cd /tmp/web-build
+            git checkout --orphan web-build
+          fi
+
+          # Remove everything from the web-build branch
+          cd /tmp/web-build
+          git rm -rf . || true
+          rm -rf ./* .[^.]* 2>/dev/null || true
+
+          # Copy the new Godot build
+          cp -r "$GITHUB_WORKSPACE/docs/." .
+
+          # Commit the new build
+          git add -A
+          git commit -m "Automated web build" || echo "No changes to commit"
+
+          # Push to the same branch every time
+          git push origin HEAD:web-build --force
